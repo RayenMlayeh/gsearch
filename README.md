@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/MCP-server-EA4335?style=for-the-badge" alt="MCP server">
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-rayenmlayeh-gsearch-7ddadf01/badge.svg)](https://www.tensorblock.co/mcp/servers/github-rayenmlayeh-gsearch-7ddadf01)
+
 <p align="center">
   <b><a href="#-quick-start">Quick start</a></b> ·
   <b><a href="#-how-it-compares">How it compares</a></b> ·
