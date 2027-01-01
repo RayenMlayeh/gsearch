@@ -33,7 +33,7 @@ from browserforge.fingerprints import Screen
 from camoufox.addons import DefaultAddons
 from camoufox.async_api import AsyncCamoufox
 from camoufox.utils import launch_options
-from gsearch_parse.classify import classify
+from gsearch_parse.classify import SIGN_IN_WALL, classify
 from gsearch_parse.models import PageState, SearchRequest
 
 from .fetch import FetchedPage, FetchError, build_search_url
@@ -48,6 +48,7 @@ SEARCH_BOX = 'textarea[name="q"], input[name="q"]'
 RESULTS_READY_JS = (
     "() => !!document.querySelector('#search') || location.pathname.startsWith('/sorry')"
     " || !!document.querySelector('form#captcha-form')"
+    f" || !!document.querySelector('{SIGN_IN_WALL}')"
 )
 CLICK_TIMEOUT_MS = 5_000
 REJECT_ALL = "#W0wltc"  # "Reject all" in Google's consent dialog, same id in every language

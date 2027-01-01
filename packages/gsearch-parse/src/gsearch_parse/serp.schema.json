@@ -10,6 +10,7 @@
             "soft_block",
             "captcha",
             "hard_block",
+            "sign_in_wall",
             "rate_limited",
             "parse_drift",
             "network",
@@ -451,6 +452,7 @@
             "soft_block",
             "captcha",
             "hard_block",
+            "sign_in_wall",
             "parse_drift"
           ],
           "title": "PageState",

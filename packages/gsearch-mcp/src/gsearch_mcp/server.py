@@ -104,14 +104,18 @@ def build_server(client: SearchClient, *, live: bool) -> MCPServer:
             "the fastest way to answer. Set resolve_links only when you need every real URL up front: it "
             "is slower and sends Google one request per link. Set lang (e.g. 'en') to choose the interface "
             "language. On a block, returns an error with `code` (captcha, soft_block, hard_block, "
-            "consent_wall, js_gate, rate_limited, parse_drift, ...) and `retry_after_s`. " + UNTRUSTED
+            "consent_wall, js_gate, sign_in_wall, rate_limited, parse_drift, ...) and `retry_after_s`. "
+            + UNTRUSTED
         ),
         annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True, idempotent_hint=True),
     )
     async def google_search(
         query: Annotated[str, Field(min_length=1, max_length=2048, description="Search query.")],
         num: Annotated[Literal[10], Field(description="Results per page (Google serves 10).")] = 10,
-        page: Annotated[int, Field(ge=1, le=50, description="1-based results page.")] = 1,
+        page: Annotated[
+            int,
+            Field(ge=1, le=50, description="1-based results page. From page 4 on, `pagination` is null."),
+        ] = 1,
         lang: Annotated[
             str | None,
             Field(description="Interface language, e.g. 'en', 'fr'. Default: the exit country's language."),

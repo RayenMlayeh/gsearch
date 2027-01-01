@@ -169,11 +169,11 @@ A block is never an empty list. It comes back as an error that says what happene
 | `ai_overview` | The AI Overview text and its sources, when Google shows one. |
 | `people_also_ask`, `related_searches` | The questions and related queries on the page. |
 | `ads` | Text ads, when the market serves them. |
-| `pagination` | Current page and next page. Ask for more results with `page`. |
+| `pagination` | Current page and next page. Ask for more results with `page`. `null` from page 4 on, where Google sends the results without page links. |
 | `meta.untrusted_content` | Always `true`: every string is third-party web text (see [prompt injection](#prompt-injection)). |
 
-Error codes: `captcha`, `soft_block`, `hard_block`, `consent_wall`, `js_gate`, `rate_limited`,
-`parse_drift`, `network`, `proxy`, `backend_unavailable`, `invalid_request`. The full JSON Schema is in
+Error codes: `captcha`, `soft_block`, `hard_block`, `consent_wall`, `js_gate`, `sign_in_wall`,
+`rate_limited`, `parse_drift`, `network`, `proxy`, `backend_unavailable`, `invalid_request`. The full JSON Schema is in
 [`serp.schema.json`](packages/gsearch-parse/src/gsearch_parse/serp.schema.json).
 
 </details>
@@ -350,6 +350,11 @@ one is a wasted browser launch. Set `GSEARCH_DATA_LIMIT_MB` so you can never ove
 
 **Does it solve CAPTCHAs?** No. A blocked IP is dropped and a fresh one is tried. gsearch ships no CAPTCHA
 solver and never forges Google's tokens.
+
+**Does it get past results page 3?** Yes, signed out. Since December 16, 2026 Google asks signed-out visitors to
+sign in from page 4 on. gsearch asks for those pages the way Google's own "More results" loader does. Google can
+close that path any day, and deep pages draw CAPTCHAs sooner, so go deep only when you need to
+([F-0017](docs/findings/F-0017-sign-in-wall-and-results-loader.md)).
 
 **Can it run on a server?** Yes. On Linux without a screen, install Xvfb and the browser runs on a virtual
 display.

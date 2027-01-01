@@ -12,6 +12,9 @@ reuses it. Nothing here generates or alters a token.
 - Result URLs: one `/goto?url=<blob>` GET each, read from the 302 Location, on a connection of its own
   without the session's cookies (a link token works from any client), so the session only ever searches.
   The destination is never requested.
+- Since 2026-12-16 Google asks signed-out visitors to sign in from results page 4. Those pages are asked for
+  the way the results page's own "More results" loader does (F-0017). That needs a session, so a cold one is
+  opened with page 1 of the same query.
 - Any gate or block sends the work back to the browser tier. Budget and rest state are the browser
   identity's own, so the hybrid cannot outrun the identity's limits.
 - Once the session is adopted the browser is closed: an open results page keeps making background
@@ -23,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
+import re
 from datetime import datetime
 from typing import Any
 from urllib.parse import urljoin
@@ -34,7 +38,7 @@ from gsearch_parse.models import PageState, SearchRequest
 from gsearch_parse.redirect import redirect_target
 
 from .camoufox_backend import BLOCKS, GOOGLE_ORIGIN, SOFT_BLOCK_RETRY_S, CamoufoxFetcher, evidence_folder
-from .fetch import FetchedPage, FetchError, build_search_url
+from .fetch import FetchedPage, FetchError, build_loader_url, build_search_url
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +69,14 @@ RESOLVE_CONCURRENCY = 3
 RESOLVE_TIMEOUT_S = 10.0
 SEARCH_TIMEOUT_S = 10.0  # Google answers in under 3 s; longer means the exit is gone
 RESULTS_END = b'id="xjs"'  # Google's script container, right after everything the parser reads
+LAST_OPEN_PAGE = 3  # later pages ask a signed-out visitor to sign in
+PAGE_ID = re.compile(r"[?&;]ei=([\w-]+)")  # on every results page, in the links to the next ones
+# What a page script's request does not send, unlike a navigation.
+_NAVIGATION_ONLY = {"upgrade-insecure-requests", "sec-fetch-user", "priority"}
+
+
+def page_state(page: FetchedPage) -> PageState:
+    return classify(page.html, url=page.url, status=page.status).state
 
 
 class HybridFetcher:
@@ -79,6 +91,7 @@ class HybridFetcher:
         self._template: dict[str, str] = {}
         self._cookies: dict[str, str] = {}
         self._hl: str | None = None
+        self._ei = ""  # id of the last results page served, which the loader names
         self._adopted = False
         self.stats = {"http_searches": 0, "browser_searches": 0, "http_bytes": 0, "remints": 0}
 
@@ -127,13 +140,20 @@ class HybridFetcher:
         log.info("hybrid_session_dropped reason=%s", reason)
         self._cookies = {}
         self._template = {}
+        self._ei = ""
         self._adopted = False
 
-    def _headers(self, *, cookies: bool = True) -> dict[str, str]:
-        """The browser's navigation headers, in its order, as a same-origin click from google.com."""
+    def _headers(self, *, cookies: bool = True, loader: bool = False) -> dict[str, str]:
+        """The browser's navigation headers, in its order, as a same-origin click from google.com, or with
+        `loader` as a request made by the results page's script."""
         out: dict[str, str] = {}
+        script = {"accept": "*/*", "sec-fetch-dest": "empty", "sec-fetch-mode": "cors"} if loader else {}
         for k, v in self._template.items():
-            if k == "sec-fetch-site":
+            if loader and k in _NAVIGATION_ONLY:
+                continue
+            if k in script:
+                out[k] = script[k]
+            elif k == "sec-fetch-site":
                 out[k] = "same-origin"
             elif k == "sec-fetch-user":
                 out[k] = "?1"
@@ -158,14 +178,22 @@ class HybridFetcher:
     # ---------------------------------------------------------------- search
     async def fetch(self, req: SearchRequest) -> FetchedPage:
         async with self._lock:
+            deep = req.page > LAST_OPEN_PAGE
             if not self._adopted:
-                return await self._browser_search(req)
+                page = await self._browser_search(req.model_copy(update={"page": 1}) if deep else req)
+                if not deep or page_state(page) is not PageState.OK:
+                    return page
+            if deep and not (self._adopted and self._ei):  # never page 1's results as a later page's
+                raise FetchError(
+                    "network", "no session for the results loader", retryable=True, retry_after_s=30
+                )
             await self.browser.admit()
-            url = build_search_url(req.model_copy(update={"lang": req.lang or self._hl}))
+            located = req.model_copy(update={"lang": req.lang or self._hl})
+            url = build_loader_url(located, self._ei) if deep else build_search_url(located)
             url = url.replace(GOOGLE_ORIGIN, self.config.base_url, 1)
             assert self._http is not None
             try:
-                resp, body = await self._get_results(url)
+                resp, body = await self._get_results(url, loader=deep)
             except Exception as exc:  # curl_cffi raises its own error types; the exit did not answer
                 raise FetchError(
                     "network",
@@ -182,7 +210,10 @@ class HybridFetcher:
             html = body.decode(resp.encoding or "utf-8", errors="replace")
             verdict = classify(html, url=str(resp.url), status=resp.status_code, headers=headers)
             log.info("hybrid_http_search status=%s state=%s bytes=%s", resp.status_code, verdict.state, size)
-            if verdict.state is PageState.JS_GATE:
+            if deep and verdict.state in (PageState.JS_GATE, PageState.SIGN_IN_WALL):
+                # The browser would only meet the sign-in wall here: report it, and open a fresh session next.
+                self._drop_session(verdict.state.value)
+            elif verdict.state is PageState.JS_GATE:
                 # The session no longer satisfies the gate: re-open it in the real browser.
                 self._drop_session("js_gate")
                 self.stats["remints"] += 1
@@ -206,6 +237,8 @@ class HybridFetcher:
                     block_retry_after_s=retry_after,
                     evidence_ref=evidence,
                 )
+            if not deep:
+                self._note_page_id(html)
             return FetchedPage(
                 url=str(resp.url),
                 status=resp.status_code,
@@ -215,12 +248,20 @@ class HybridFetcher:
                 headers=headers,
             )
 
-    async def _get_results(self, url: str) -> tuple[Any, bytes]:
+    def _note_page_id(self, html: str) -> None:
+        if match := PAGE_ID.search(html):
+            self._ei = match.group(1)
+
+    async def _get_results(self, url: str, *, loader: bool) -> tuple[Any, bytes]:
         """The results page up to the end of its results. The rest (footer, script and image data) is about
         two thirds of the bytes, and on a residential exit the time follows the bytes."""
         assert self._http is not None
         resp = await self._http.get(
-            url, headers=self._headers(), allow_redirects=False, timeout=SEARCH_TIMEOUT_S, stream=True
+            url,
+            headers=self._headers(loader=loader),
+            allow_redirects=False,
+            timeout=SEARCH_TIMEOUT_S,
+            stream=True,
         )
         body = bytearray()
         try:
@@ -255,8 +296,8 @@ class HybridFetcher:
     async def _browser_search(self, req: SearchRequest, *, admitted: bool = False) -> FetchedPage:
         page = await self.browser.fetch(req, admitted=admitted)
         self.stats["browser_searches"] += 1
-        ok = classify(page.html, url=page.url, status=page.status).state is PageState.OK
-        if ok and await self._adopt():
+        if page_state(page) is PageState.OK and await self._adopt():
+            self._note_page_id(page.html)
             await self.browser.close_session()
         return page
 

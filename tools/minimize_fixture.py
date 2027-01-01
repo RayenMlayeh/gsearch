@@ -26,6 +26,7 @@ DROP = "script, style, svg, img, iframe, noscript, link, meta, template, canvas,
 TOKEN_PARAMS = (
     "ei",
     "sxsrf",
+    "gsessionid",
     "iflsig",
     "sca_esv",
     "ved",
@@ -50,6 +51,9 @@ TOKEN_ATTRS = (
     "data-amp",
     "data-im",
     "data-s",
+    "data-dv-cookie",
+    "data-sb",
+    "data-chal",
 )
 GOTO = re.compile(r"/goto\?url=([A-Za-z0-9_\-%]+)")
 # Plain (?a=), HTML-escaped (&amp;a=) and URL-encoded inside continue= URLs (%26a%3D, %2526a%253D).
@@ -62,7 +66,7 @@ def _goto_sub(m: re.Match[str]) -> str:
     return "/goto?url=FIXTURE_" + hashlib.sha256(m.group(1).encode()).hexdigest()[:16]
 
 
-EI_VALUE = re.compile(r"(?:[?&;]ei=|ei%3D|ei%253D|\"ei\":\"|kEI:')([A-Za-z0-9_-]{16,})")
+EI_VALUE = re.compile(r"(?:[?&;]ei=|ei%3D|ei%253D|\"ei\":\"|kEI:'| eid=\")([A-Za-z0-9_-]{16,})")
 
 
 def scrub_event_ids(html: str) -> str:
@@ -78,6 +82,8 @@ def scrub_event_ids(html: str) -> str:
 
 
 def minimize(html: str) -> str:
+    if html.startswith(")]}'"):  # a loader reply: session data follows its HTML
+        html = re.sub(r"(?<=>)c;\[.*", "", html, flags=re.S)
     html = scrub_event_ids(html)
     tree = LexborHTMLParser(html)
     for node in tree.css(DROP):

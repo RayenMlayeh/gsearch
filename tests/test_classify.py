@@ -38,6 +38,18 @@ def test_synthetic_js_gate() -> None:
     assert set(result.signals) == {"html:enablejs-refresh", "html:SG_SS-writer"}
 
 
+def test_synthetic_sign_in_wall() -> None:
+    html = (SYNTHETIC / "sign-in-wall.html").read_text(encoding="utf-8")
+    result = parse_page(html, url="https://www.google.com/search?q=x&start=30", status=200)
+    assert result.state is PageState.SIGN_IN_WALL
+
+
+def test_empty_loader_reply_is_a_wall_not_drift() -> None:
+    body = ')]}\'\n33;["EIFIXTURE0","2609",null,[3,0,1,1,0]]'
+    result = parse_page(body, url="https://www.google.com/search?q=x&start=30&asearch=arc", status=200)
+    assert result.state is PageState.SIGN_IN_WALL and result.signals == ("loader:empty",)
+
+
 def test_consent_redirect() -> None:
     c = classify("", url="https://consent.google.com/m?continue=x", status=200)
     assert c.state is PageState.CONSENT_WALL

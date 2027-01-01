@@ -93,6 +93,10 @@ Numbered so the findings can cite them.
   another IP: a session that changes IP mid-way is itself a bot signal.
 - **D-012 Few settings.** Choices that were measured to work better are fixed rather than configurable, so
   a user only provides proxies and, optionally, a data limit.
+- **D-013 Pages 4 and up come from Google's results loader.** Google shows signed-out visitors a sign-in page
+  there. The HTTP tier sends the request of the results page's own "More results" loader instead, naming the
+  page id (`ei`) Google gave the session (F-0017). No token is generated or altered. A reply without results is
+  a `sign_in_wall` error.
 
 ## Out of scope
 

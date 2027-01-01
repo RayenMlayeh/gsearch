@@ -12,6 +12,7 @@ LEAKS = {
     "sxsrf token": re.compile(r"APpeQ[A-Za-z0-9_-]{10}"),
     "iflsig token": re.compile(r"ABILxe[A-Za-z0-9_-]{10}"),
     "event id param": re.compile(r"[?&;]ei=[A-Za-z0-9_-]{16}"),
+    "link session id": re.compile(r"gsessionid=(?!X)"),
     "script tag": re.compile(r"<script[\s>]", re.I),
 }
 

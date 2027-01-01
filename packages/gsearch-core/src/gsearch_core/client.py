@@ -54,6 +54,12 @@ _BLOCK_POLICY: dict[PageState, _Policy] = {
     PageState.JS_GATE: _Policy(
         "js_gate", True, 0, "Google served its JavaScript gate; this backend cannot execute it."
     ),
+    PageState.SIGN_IN_WALL: _Policy(
+        "sign_in_wall",
+        False,
+        None,
+        "Google gives no more results for this query without signing in. Refine it instead of going deeper.",
+    ),
     PageState.PARSE_DRIFT: _Policy(
         "parse_drift", False, None, "Google changed its page layout; the parser needs updating."
     ),

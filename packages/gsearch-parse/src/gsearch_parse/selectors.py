@@ -7,7 +7,7 @@ A new Google layout means a NEW set (and new fixtures); old sets stay so old fix
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 Engine = Literal["gecko", "blink"]
@@ -54,4 +54,15 @@ GECKO_2026_10 = SelectorSet(
     box_item='[role="heading"][aria-level="3"]',
 )
 
-SELECTOR_SETS: tuple[SelectorSet, ...] = (GECKO_2026_10,)
+# The reply of Google's "More results" loader (pages 4 and up, F-0017): the same result blocks without the
+# page around them, so no #search, #rso, related searches or page links.
+LOADER_RESULTS = "body > div[eid] > div:has([data-rpos])"
+GECKO_2026_12_LOADER = replace(
+    GECKO_2026_10,
+    name="gecko-2026_12-loader",
+    signature=(LOADER_RESULTS,),
+    organic_container=LOADER_RESULTS,
+    paa_question=f"{LOADER_RESULTS} [data-q]",
+)
+
+SELECTOR_SETS: tuple[SelectorSet, ...] = (GECKO_2026_10, GECKO_2026_12_LOADER)

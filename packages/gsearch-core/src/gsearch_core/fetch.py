@@ -29,6 +29,21 @@ def build_search_url(req: SearchRequest) -> str:
     return f"{GOOGLE_SEARCH}?{urlencode(params)}"
 
 
+def build_loader_url(req: SearchRequest, ei: str) -> str:
+    """What the "More results" loader of Google's own results page asks for. `ei` is the id of a results page
+    the session was served."""
+    arc = f"srp_{ei}_1{(req.page - 1) * req.num}"
+    params = {
+        "ei": ei,
+        "asearch": "arc",
+        "cs": "1",
+        "yv": "3",
+        "async": f"arc_id:{arc},ffilt:all,ve_name:MoreResultsContainer,use_ac:false,inf:1,"
+        f"_id:arc-{arc},_pms:s,_fmt:pc",
+    }
+    return f"{build_search_url(req)}&{urlencode(params)}"
+
+
 @dataclass(frozen=True, slots=True)
 class FetchedPage:
     url: str

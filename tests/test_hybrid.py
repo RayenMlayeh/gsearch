@@ -57,12 +57,15 @@ def fake() -> Iterator[tuple[str, Seen]]:
     seen = Seen()
     serp = fixture_by_id("c3-paa").html()
     gate = (FIXTURES / "synthetic" / "js-gate.html").read_text(encoding="utf-8")
+    wall = (FIXTURES / "synthetic" / "sign-in-wall.html").read_text(encoding="utf-8")
+    loader = fixture_by_id("c10-loader-p4").html()
 
     class Google(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             seen.requests.append((self.path, list(self.headers.items())))
             parts = urlsplit(self.path)
-            q = parse_qs(parts.query).get("q", [""])[0]
+            params = parse_qs(parts.query)
+            q = params.get("q", [""])[0]
             if parts.path == "/goto":
                 blob = parse_qs(parts.query)["url"][0]
                 self.send_response(302)
@@ -80,6 +83,10 @@ def fake() -> Iterator[tuple[str, Seen]]:
                 body, status = "<html><body>Too many requests</body></html>", 429
             elif parts.path == "/sorry/index":
                 body, status = "<html>IP address: 203.0.113.9</html>", 429
+            elif int(params.get("start", ["0"])[0]) >= 30:  # page 4 and up: a wall, except for the loader
+                body, status = (loader if params.get("asearch") == ["arc"] else wall), 200
+                if q == "nothing deeper":
+                    body = ')]}\'\n33;["EIFIXTURE0","2609",null,[3,0,1,1,0]]'
             elif q == "long page":  # like live Google: script and image data after the results
                 body, status = (
                     serp.replace("</body>", '<div id="xjs"></div>' + "x" * 3_000_000 + "</body>"),
@@ -125,10 +132,12 @@ class FakeBrowser:
         self.blocks: list[str] = []
         self.parked = 0
         self.admitted: list[bool] = []
+        self.pages: list[int] = []
 
     async def fetch(self, req: SearchRequest, *, admitted: bool = False) -> FetchedPage:
         self.fetches += 1
         self.admitted.append(admitted)
+        self.pages.append(req.page)
         self.searches += 1
         return FetchedPage(
             url=f"{self.config.base_url}/search?q=x",
@@ -294,6 +303,52 @@ async def test_gate_over_http_remints_in_browser(fake: tuple[str, Seen]) -> None
         assert fetcher.stats["remints"] == 1
         assert browser.admitted == [False, True]  # the redone search does not take a second token
         assert browser.searches == 2  # nor counts twice against the daily cap
+    finally:
+        await fetcher.aclose()
+
+
+async def test_a_page_past_the_sign_in_wall_comes_from_the_loader(fake: tuple[str, Seen]) -> None:
+    base, seen = fake
+    browser = FakeBrowser(base)
+    fetcher = hybrid.HybridFetcher(browser)
+    client = SearchClient(fetcher)
+    try:
+        resp = await client.search(SearchRequest(query="roman empire", page=5, time_range="y"))
+        assert isinstance(resp, SearchResponse), resp
+        assert resp.meta.backend == "hybrid-http" and len(resp.organic) == 9
+        assert browser.pages == [1]  # a cold session opens on page 1, never on the walled page
+
+        path, headers = seen.requests[-1]
+        params = {k: v[0] for k, v in parse_qs(urlsplit(path).query).items()}
+        ei = params["ei"]
+        assert ei and params["start"] == "40" and params["tbs"] == "qdr:y" and params["hl"] == "ar"
+        assert (
+            params["async"].startswith(f"arc_id:srp_{ei}_140,")
+            and f"_id:arc-srp_{ei}_140," in params["async"]
+        )
+        got = {k.lower(): v for k, v in headers}
+        assert (got["accept"], got["sec-fetch-dest"], got["sec-fetch-mode"]) == ("*/*", "empty", "cors")
+        assert got["cookie"].startswith("AEC=a1") and not {
+            "sec-fetch-user",
+            "upgrade-insecure-requests",
+        } & set(got)
+
+        assert isinstance(await client.search(SearchRequest(query="other", page=4)), SearchResponse)
+        assert browser.fetches == 1  # a warm session needs no page 1 of the new query
+        await client.search(SearchRequest(query="other", page=3))
+        assert "asearch" not in seen.requests[-1][0]  # pages 1 to 3 are asked for as before
+    finally:
+        await fetcher.aclose()
+
+
+async def test_an_empty_loader_reply_is_an_error_and_the_next_search_reopens(fake: tuple[str, Seen]) -> None:
+    browser = FakeBrowser(fake[0])
+    fetcher = hybrid.HybridFetcher(browser)
+    client = SearchClient(fetcher)
+    try:
+        resp = await client.search(SearchRequest(query="nothing deeper", page=4))
+        assert isinstance(resp, SearchError) and resp.code == "sign_in_wall" and not resp.retryable
+        assert fetcher.status()["http_session"] is False and browser.blocks == []
     finally:
         await fetcher.aclose()
 

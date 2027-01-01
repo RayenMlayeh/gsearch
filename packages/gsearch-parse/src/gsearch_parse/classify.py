@@ -12,6 +12,10 @@ from urllib.parse import urlsplit
 from selectolax.lexbor import LexborHTMLParser
 
 from .models import PageState
+from .selectors import LOADER_RESULTS
+
+# The page Google serves a signed-out visitor instead of deep results (since 2026-12-16).
+SIGN_IN_WALL = 'main a[href^="https://accounts.google.com/ServiceLogin"]'
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +67,7 @@ def classify(
             PageState.SOFT_BLOCK, f"HTTP {status} without challenge page", (f"status:{status}",)
         )
 
-    has_results_root = t.css_first("#search") is not None or t.css_first("#rso") is not None
+    has_results_root = any(t.css_first(root) is not None for root in ("#search", "#rso", LOADER_RESULTS))
 
     # The JS gate: no results root; a noscript refresh to enablejs and/or the SG_SS cookie writer.
     if not has_results_root:
@@ -76,6 +80,18 @@ def classify(
             return Classification(
                 PageState.JS_GATE, "SearchGuard JS gate (no results served)", tuple(gate_signals)
             )
+
+    if not has_results_root and t.css_first(SIGN_IN_WALL) is not None:
+        return Classification(
+            PageState.SIGN_IN_WALL, "Google asks to sign in for this results page", ("dom:sign-in",)
+        )
+
+    if not has_results_root and html.startswith(")]}'"):
+        return Classification(
+            PageState.SIGN_IN_WALL,
+            "Google's results loader sent no results: no more pages, or it no longer accepts the session",
+            ("loader:empty",),
+        )
 
     if has_results_root:
         return Classification(PageState.OK, "results root present", ("dom:#search",))

@@ -37,7 +37,9 @@ def test_golden(fx: Fixture) -> None:
 
 
 @pytest.mark.parametrize(
-    "fx", [f for f in REAL if f.id not in ("c6-no-results", "c9-sports-top-stories")], ids=lambda f: f.id
+    "fx",
+    [f for f in REAL if f.id not in ("c6-no-results", "c9-sports-top-stories", "c10-loader-p4")],
+    ids=lambda f: f.id,
 )
 def test_every_results_page_has_sane_organic_results(fx: Fixture) -> None:
     result = parse(fx)
@@ -112,6 +114,18 @@ def test_second_page_pagination() -> None:
     assert data.pagination.current == 2
     assert data.pagination.next_page == 3
     assert data.pagination.pages[:3] == [1, 2, 3]
+
+
+def test_deep_page_from_the_loader() -> None:
+    result = parse(fixture_by_id("c10-loader-p4"))
+    assert result.state is PageState.OK and result.selector_set == "gecko-2026_12-loader"
+    assert result.data is not None
+    organic = result.data.organic
+    assert [r.position for r in organic] == list(range(1, 10))
+    assert organic[0].title == "The Roman Empire: History, Culture & Legacy of Ancient Rome"
+    assert organic[0].domain == "roman-empire.net" and organic[0].snippet
+    assert organic[-1].title == "Timeline: Roman Empire"
+    assert result.data.pagination is None  # the loader sends no page links
 
 
 def test_no_results_is_empty_valid_not_error() -> None:

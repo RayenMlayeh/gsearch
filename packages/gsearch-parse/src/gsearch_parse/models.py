@@ -135,6 +135,7 @@ class PageState(StrEnum):
     SOFT_BLOCK = "soft_block"
     CAPTCHA = "captcha"
     HARD_BLOCK = "hard_block"
+    SIGN_IN_WALL = "sign_in_wall"
     PARSE_DRIFT = "parse_drift"
 
 
@@ -186,6 +187,7 @@ ErrorCode = Literal[
     "soft_block",
     "captcha",
     "hard_block",
+    "sign_in_wall",
     "rate_limited",
     "parse_drift",
     "network",
